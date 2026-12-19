@@ -296,6 +296,32 @@ static void audio_errors(void)
         if (len <= 0) break;
         buf[len] = 0;
         char *msg = strchr(buf, ';');
+#ifdef CAP_LIVE_MIC
+        if (msg && !strncmp(msg + 1, "zl1path ", 8) && strtoul(buf, NULL, 10) <= 7) {
+            unsigned stage;
+            int rc;
+            if (sscanf(msg + 1, "zl1path stage=%u rc=%d", &stage, &rc) == 2 &&
+                stage <= 7 && rc <= 0 && rc >= -4095) {
+                char status[64];
+                snprintf(status, sizeof(status), "ZL1LCD path=%u errno=%d\n", stage, -rc);
+                put("/dev/ttyGS0", status);
+            }
+            continue;
+        }
+        if (msg && !strncmp(msg + 1, "capmic ", 7)) {
+            unsigned stage, periods, low, high;
+            if (sscanf(msg + 1, "capmic stage=%u periods=%u low=%u high=%u",
+                       &stage, &periods, &low, &high) == 4 &&
+                stage < 256 && periods <= 4096 && low <= 255 && high <= 255) {
+                char stats[100];
+                snprintf(stats, sizeof(stats),
+                         "ZL1LCD mic=%u periods=%u low=%u high=%u\n",
+                         stage, periods, low, high);
+                put("/dev/ttyGS0", stats);
+            }
+            continue;
+        }
+#endif
         if (!msg || strtoul(buf, NULL, 10) > 7) continue;
         for (unsigned g = 0; g < sizeof(groups)/sizeof(*groups); ++g) {
             if (!strcasestr(msg, groups[g])) continue;

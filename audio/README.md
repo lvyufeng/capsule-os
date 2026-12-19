@@ -41,3 +41,24 @@ ZL1LCD slim=2 bound=1 wcd=1 codec=0 sound=1 snd=4 aprbound=4
 ```
 
 WCD9335 直接绑定到 SLIMbus，另一个设备为接口，故平台子设备计数 codec=0。kmsg 行按 probe/init.c 中的 tags 顺序累计关键词位图，最低位表示匹配组名。w=3 包含 v2.0，soc=0。sl=2097155 还匹配过 failed，具体来源待查。此次只验收枚举，未打开 PCM，未验证采集或回放。
+
+## 按住采集实验
+
+只在独立探针源码树运行 `python3 -B audio/guard.py`。它修改 Q6ASM 和 APQ8096 驱动，在打开采集时检查严格 DMA 域、SID 1 和缓冲区每页映射，并使 ZL1 的 SLIM Capture 后端使用单声道。合入 mic.config 后重建 Image，使用 mic.dts 代替 codec.dts，仅启用 LPASS SMMU。不要把修改过的内核用于其他系统。
+
+在首页探针编译参数上增加 `-DCAP_LIVE_MIC`，同时链接 capture.c 和 route.c。使用 48 kHz 单声道 S16_LE，960 帧一个周期，共四个周期。按住采集，松开关闭，约 12 秒超时，断流约 1 秒报错。USB 只报告阶段和整次采集的周期数、电平范围，不传样本。mic=1 表示启动，2 表示停止，3 表示路由失败（periods 此时为控件序号），4 至 10 分别对应打开、硬件参数、软件参数、准备、启动、读取、断流。
+
+首轮双声道版 mic-20261219-022519.log 记录了五组启停，电平均为零。界面显示 MIC LIVE 只能证明流已启动。验收时需实测安静、说话及松手三个阶段。
+
+### TX HOLD 诊断候选
+
+仅在完成 guard.py 的隔离源码树中，依次运行 `python3 -B audio/trace.py` 和 `python3 -B audio/hold.py` 后重建内核。Linux 6.18 的 ADC 上电回调设置了 TX HOLD。参考 [LeEco 的 LineageOS 驱动](https://github.com/LineageOS/android_kernel_leeco_msm8996/blob/lineage-18.1/sound/soc/codecs/wcd9335.c#L5580-L5584) 的延迟释放时序，候选在 DEC6 上电 300 ms 后核对 AMIC1 输入和 ADC 使能位，释放保持位并回读。断电前或卸载组件时取消工作。
+
+USB 的 path 1、2、3 分别记录 SLIMbus 准备、使能和端口连接的结果，4、5、6 表示进入偏置、ADC 和抽取器上电回调，7 表示延迟释放结果。errno 为错误码的绝对值。回调执行不能证明模拟输入已有信号。
+
+在构建机上以 `gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all tests/mic.c -o test-mic && ./test-mic` 联测合成样本、缺样、断流、恢复和波形像素。此测试不访问真实音频设备。
+
+| 临时镜像 | SHA-256 |
+| --- | --- |
+| 单声道对照 | `657aa0bcd1415e553420d6f0b8b78f2fae26ef8ed6a52ae0362879c3548e3fe0` |
+| 单声道、TX HOLD 释放及缺样处理 | `c04b34a4a974b2afbf856547907d6fa0bb9da207910b5c2fbe92db0a7612ba10` |

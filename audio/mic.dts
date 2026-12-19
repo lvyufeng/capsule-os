@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include "codec.dts"
+
+/* Keep LK scanout untouched. Only the audio domain is needed here. */
+&adreno_smmu { status = "disabled"; };
+&mdp_smmu { status = "disabled"; };
+&venus_smmu { status = "disabled"; };
+&vfe_smmu { status = "disabled"; };
+&lpass_q6_smmu { status = "okay"; };
+&adsp_pil {
+	smd-edge {
+		fastrpc { status = "disabled"; };
+	};
+};
