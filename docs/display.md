@@ -23,3 +23,7 @@ sed -n '/^static void cap_rect(/,/^}/p' probe/interaction/splash_kernel.h >"$OUT
 cc -O2 -I"$OUT" -fsanitize=address,undefined -fno-sanitize-recover=all tests/cursor.c -o "$OUT/cursor"
 "$OUT/cursor"
 ```
+
+2026-12-19，X720 DVT1 临时启动 Linux 6.18.68。现场确认双环光标跟随手指移动，抬手后消失。USB 最后一次回报累计建立 11 次触点、收到 664 次有效采样、绘制 311 次光标。计数无法直接换算为触控延迟或屏幕刷新率。测试结束后手机自动返回锤子系统，已确认启动完成。
+
+本轮镜像 SHA-256 为 `d2ca611abf7ea39ca67a5fdc3b3010f883e1137c4292807a2899ce62a81e787e`。
