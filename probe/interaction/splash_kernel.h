@@ -13,11 +13,46 @@
 static atomic_t capsule_frames = ATOMIC_INIT(0);
 static void capsule_tick(struct work_struct *);
 static DECLARE_DELAYED_WORK(capsule_work, capsule_tick);
+/* Redraw only the previous cursor, new cursor and changed indicators. */
+static void cap_rect(void __iomem *fb, int cx, int cy, int rx, int ry,
+		     int point, int dot)
+{
+	u8 line[145 * 3];
+	int left = max(0, cx - rx), right = min(1079, cx + rx);
+	int x, y;
+
+	if (rx > 72 || left > right)
+		return;
+	for (y = max(2, cy - ry); y <= min(1919, cy + ry); y++) {
+		for (x = left; x <= right; x++) {
+			u8 l = capsule_luma(x, y);
+
+			if (x >= 468 && x <= 612 && y >= 1228 && y <= 1252)
+				l = capsule_pulse(x, y, dot);
+			if (point >= 0) {
+				int dx = x - (point & 0xffff), dy = y - (point >> 16);
+				int d = dx * dx + dy * dy;
+
+				if ((d >= 48*48 && d <= 54*54) || d <= 8*8)
+					l = l > 130 ? 0 : 255;
+				else if (d >= 60*60 && d <= 62*62)
+					l = l > 130 ? 24 : 160;
+			}
+			memset(line + (x-left)*3, l, 3);
+		}
+		memcpy_toio(fb + (y*3240 + left*3 - 4096), line, (right-left+1)*3);
+	}
+}
+
 static void capsule_tick(struct work_struct *work)
 {
-	unsigned int x,y,f=atomic_read(&cap_dot);
-	u8 line[145*3];
-	void __iomem *p=ioremap(0x905000,0x100), *fb;
+	static int last = -1, last_dot = -1;
+	int point = atomic_read(&cap_xy), dot = atomic_read(&cap_dot);
+	void __iomem *p, *fb;
+
+	if (point == last && dot == last_dot)
+		goto again;
+	p = ioremap(0x905000, 0x100);
 	if (!p) return;
 	if (readl(p)!=((1920U<<16)|1080U) || readl(p+0x14)!=0x83400000 ||
 	    (readl(p+0x24)&0xffff)!=3240 || readl(p+0x30)!=0x2243f ||
@@ -26,27 +61,33 @@ static void capsule_tick(struct work_struct *work)
 		return;
 	}
 	iounmap(p);
-	fb=ioremap_wc(0x83400000+1228*3240+468*3,24*3240+sizeof(line));
+	fb = ioremap_wc(0x83401000, 3240*1920-4096);
 	if (!fb) return;
-	for (y=0;y<25;y++) {
-		for (x=0;x<145;x++)
-			memset(line+3*x,capsule_pulse(x+468,y+1228,f),3);
-		memcpy_toio(fb+y*3240,line,sizeof(line));
+	if (last >= 0)
+		cap_rect(fb, last & 0xffff, last >> 16, 62, 62, point, dot);
+	if (dot != last_dot)
+		cap_rect(fb, 540, 1240, 72, 12, point, dot);
+	if (point >= 0) {
+		cap_rect(fb, point & 0xffff, point >> 16, 62, 62, point, dot);
+		atomic_inc(&cap_draws);
 	}
 	wmb();
 	iounmap(fb);
-	if (atomic_inc_return(&capsule_frames)<350)
-		schedule_delayed_work(&capsule_work,msecs_to_jiffies(100));
+	last = point;
+	last_dot = dot;
+again:
+	if (atomic_inc_return(&capsule_frames) < 1094)
+		schedule_delayed_work(&capsule_work, msecs_to_jiffies(32));
 }
 
 static char capsule_status[128] = "inactive";
 
 static ssize_t capsule_show(struct kobject *k, struct kobj_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "frames=%d dev=%d mask=%x p=%d up=%d down=%d tap=%d\n",
+	return sysfs_emit(buf, "frames=%d dev=%d mask=%x p=%d up=%d down=%d tap=%d samples=%d draws=%d\n",
 		atomic_read(&capsule_frames), atomic_read(&cap_attached), atomic_read(&cap_types),
 		atomic_read(&cap_hits[0]), atomic_read(&cap_hits[1]), atomic_read(&cap_hits[2]),
-		atomic_read(&cap_hits[3]));
+		atomic_read(&cap_hits[3]), atomic_read(&cap_samples), atomic_read(&cap_draws));
 }
 static struct kobj_attribute capsule_attr = __ATTR(capsule_display, 0444, capsule_show, NULL);
 

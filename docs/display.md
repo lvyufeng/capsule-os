@@ -7,3 +7,19 @@
 在远端 phase11 的隔离构建目录中，src/init/main.c 末尾包含 splash_kernel.h，同目录放置 splash.c。display/init.c 通过 /sys/kernel/capsule_display 读取状态。使用四核探针的设备树，UFS 控制器关闭。测试后应从 display/main.orig 恢复独立构建树再制作其他探针。
 
 第二轮镜像 SHA-256 为 `3e4539e27b30f8e0eeae57a462703d59d2e8c8a6c8f52d124a8ec42e9fdbffb0`，PVE 日志为 `display-20261218-173621.log`。内核报告 drawn，USB 在 48.45 秒断开，59.52 秒恢复 Android 接口。drawn 仅表示写入流程完成。
+
+## 触摸坐标与双环光标
+
+在输入探针中使用 `probe/interaction/` 下的两个头文件和 `axis.c`，与 `probe/splash.c`、`probe/pulse.c` 放在内核的同一构建目录。启动时仍使用原有的显示管线校验。每次 SYN_REPORT 取首个活动触点，按驱动报告的轴范围映射到 1080 × 1920。当前假定两个轴同向且无需交换。抬手后恢复背景。USB 报告 samples 和 draws 的累计次数，不发送坐标。
+
+在构建机从仓库根目录运行以下测试。OUT 为已存在的独立构建目录。测试检查映射、边界、保留的前两行及光标擦除，不验证屏幕实际方向和触控延迟。
+
+```sh
+set -eu
+: "${OUT:?}"
+cc -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all probe/interaction/axis.c -o "$OUT/axis"
+"$OUT/axis"
+sed -n '/^static void cap_rect(/,/^}/p' probe/interaction/splash_kernel.h >"$OUT/cap_rect.inc"
+cc -O2 -I"$OUT" -fsanitize=address,undefined -fno-sanitize-recover=all tests/cursor.c -o "$OUT/cursor"
+"$OUT/cursor"
+```

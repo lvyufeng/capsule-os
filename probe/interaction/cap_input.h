@@ -1,6 +1,40 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include <linux/input.h>
 #include <linux/slab.h>
+#include <linux/input/mt.h>
+#include "axis.c"
+
+static atomic_t cap_xy = ATOMIC_INIT(-1);
+static atomic_t cap_samples, cap_draws;
+
+/* Called under the input event lock. Publish both axes as one snapshot. */
+static void cap_sample(struct input_dev *dev)
+{
+	struct input_mt *mt = dev->mt;
+	int i, x, y;
+
+	if (!mt || !test_bit(ABS_MT_POSITION_X, dev->absbit) ||
+	    !test_bit(ABS_MT_POSITION_Y, dev->absbit))
+		return;
+	for (i = 0; i < mt->num_slots; i++) {
+		struct input_mt_slot *slot = &mt->slots[i];
+
+		if (!input_mt_is_active(slot))
+			continue;
+		x = cap_axis(input_mt_get_value(slot, ABS_MT_POSITION_X),
+			     input_abs_get_min(dev, ABS_MT_POSITION_X),
+			     input_abs_get_max(dev, ABS_MT_POSITION_X), 1080);
+		y = cap_axis(input_mt_get_value(slot, ABS_MT_POSITION_Y),
+			     input_abs_get_min(dev, ABS_MT_POSITION_Y),
+			     input_abs_get_max(dev, ABS_MT_POSITION_Y), 1920);
+		if (x < 0 || y < 0)
+			break;
+		atomic_set(&cap_xy, x | (y << 16));
+		atomic_inc(&cap_samples);
+		return;
+	}
+	atomic_set(&cap_xy, -1);
+}
 
 static atomic_t cap_hits[4], cap_attached, cap_dot = ATOMIC_INIT(1);
 static atomic_t cap_types;
@@ -8,6 +42,11 @@ static atomic_t cap_types;
 static void cap_event(struct input_handle *h, unsigned int type, unsigned int code, int value)
 {
 	int n;
+
+	if (type == EV_SYN && code == SYN_REPORT) {
+		cap_sample(h->dev);
+		return;
+	}
 	if (type == EV_ABS && code == ABS_MT_TRACKING_ID && value >= 0)
 		n = 3;
 	else if (type == EV_KEY && value == 1) {
