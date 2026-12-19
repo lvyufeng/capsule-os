@@ -55,5 +55,31 @@ int main(void)
         assert(!cursor(0,p,-1,1));
         assert(!memcmp(saved,mem,sizeof mem));
     }
+#ifdef CAP_HOME_UI
+    int p = 540 | (980 << 16);
+    int out = 10 | (50 << 16);
+    gesture(-1,out,0);
+    gesture(out,p,3);
+    assert(!desk.held);
+    gesture(-1,p,3);
+    assert(desk.held && desk.phase);
+    int first=desk.phase;
+    gesture(p,p,6);
+    assert(desk.phase != first);
+    assert(!region(0,156,800,768,360,p,1));
+    assert(memcmp(mem,saved,sizeof mem));
+    gesture(p,out,7);
+    assert(!desk.held && !desk.phase);
+    gesture(-1,p,8);
+    gesture(p,-1,9);
+    assert(!desk.held && !desk.phase);
+    assert(!region(0,156,800,768,360,-1,1));
+    assert(!memcmp(mem,saved,sizeof mem));
+    assert(!paint(0,468,1633,145,25,-1,2));
+    assert(memcmp(mem,saved,sizeof mem));
+    assert(!paint(0,468,1633,145,25,-1,1));
+    assert(!memcmp(mem,saved,sizeof mem));
+    puts("PASS home gestures and key indicators");
+#endif
     puts("PASS userspace to RGB888, bounds, pipe guard, 42 cursor restores");
 }

@@ -50,3 +50,11 @@ sed -n '/^static struct {$/,/^static u8 ui_line/p; /^static ssize_t ui_write(/,/
 cc -I"$OUT" -O2 -fsanitize=address,undefined -fno-sanitize-recover=all tests/ui.c -o "$OUT/check-ui"
 "$OUT/check-ui"
 ```
+
+## 首页原型
+
+在用户空间版的编译参数中加入 `-DCAP_HOME_UI`，沿用输入探针的内核、设备树和看门狗。省略该参数可回到双环测试画面。离线测试沿用上面的 writer.inc，分别在有、无该宏时编译 tests/ui.c。单独编译运行 probe/interaction/status.c 可测试时间转换和电量解析。
+
+首页显示 Capsule OS 标志、数字时间、电池图标、波形胶囊和音量指示点。系统时间在 2025 至 2099 年范围内时按 UTC+8 显示小时和分钟。否则显示 UPTIME 和本小时内的运行分秒。只读电源节点没有有效 Battery 容量时，图标内显示横杠。本轮内核没有启用 RTC 和电量计驱动，预期使用这两项后备显示。
+
+在胶囊内按下会启动预设波形。松手或滑出胶囊即停止，直接从外部滑入不会启动。波形只用于视觉反馈，全程不访问音频设备。音量加减控制下方指示点，不调整实际音量。
