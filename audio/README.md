@@ -62,3 +62,5 @@ USB 的 path 1、2、3 分别记录 SLIMbus 准备、使能和端口连接的结
 | --- | --- |
 | 单声道对照 | `657aa0bcd1415e553420d6f0b8b78f2fae26ef8ed6a52ae0362879c3548e3fe0` |
 | 单声道、TX HOLD 释放及缺样处理 | `c04b34a4a974b2afbf856547907d6fa0bb9da207910b5c2fbe92db0a7612ba10` |
+
+2026-12-19 真机记录 `mic-20261219-025507.log` 对应第二个镜像。两次按住均收到 path 1 至 7 且 errno 全为 0，均收到 mic=1 和 mic=2。采集分别持续 255、292 个周期，low 和 high 均为 0。用户看到 MIC LIVE，波形无明显变化。约 60 秒后 USB 重新枚举，Smartisan 6.1.3 启动完成。此次验收未通过，仍需核对 Q6ASM READ_DONE 的状态与有效字节数。
