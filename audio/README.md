@@ -64,3 +64,7 @@ USB 的 path 1、2、3 分别记录 SLIMbus 准备、使能和端口连接的结
 | 单声道、TX HOLD 释放及缺样处理 | `c04b34a4a974b2afbf856547907d6fa0bb9da207910b5c2fbe92db0a7612ba10` |
 
 2026-12-19 真机记录 `mic-20261219-025507.log` 对应第二个镜像。两次按住均收到 path 1 至 7 且 errno 全为 0，均收到 mic=1 和 mic=2。采集分别持续 255、292 个周期，low 和 high 均为 0。用户看到 MIC LIVE，波形无明显变化。约 60 秒后 USB 重新枚举，Smartisan 6.1.3 启动完成。此次验收未通过，仍需核对 Q6ASM READ_DONE 的状态与有效字节数。
+
+### DSP 回读诊断
+
+在上述独立源码树继续运行 `python3 -B audio/readback.py` 后重新构建内核与 init。依据 [MSM8996 APR 头文件](https://github.com/LineageOS/android_kernel_leeco_msm8996/blob/lineage-18.1/include/sound/apr_audio-v2.h#L4301-L4339) 解析 READ_DONE_V2 的前 24 字节。停止时以 asmcount 统计回包，err、zero、short、off、bad 分别统计错误状态、空数据、非零长度与周期不符、非零偏移及无效包或范围。status 是最后一次非零状态。dma 是驱动在通知 ALSA 之前检查的周期数，signal 是其中包含非零字节的周期数。只有回包正常且长度、偏移正确时，才能将 signal 用作有效数据的线索。该计数无法单独证明样本来自说话声。

@@ -297,6 +297,25 @@ static void audio_errors(void)
         buf[len] = 0;
         char *msg = strchr(buf, ';');
 #ifdef CAP_LIVE_MIC
+        if (msg && strtoul(buf, NULL, 10) <= 7 && !strncmp(msg + 1, "zl1", 3)) {
+            unsigned n, err, zero, partial, off, bad, status;
+            char line[160];
+            if (sscanf(msg + 1, "zl1asm n=%u err=%u zero=%u short=%u off=%u bad=%u status=%u",
+                       &n, &err, &zero, &partial, &off, &bad, &status) == 7 &&
+                n <= 4096 && err <= n && zero <= n && partial <= n && off <= n && bad <= n) {
+                snprintf(line, sizeof(line),
+                         "ZL1LCD asmcount=%u err=%u zero=%u short=%u off=%u bad=%u status=%u\n",
+                         n, err, zero, partial, off, bad, status);
+                put("/dev/ttyGS0", line);
+                continue;
+            }
+            if (sscanf(msg + 1, "zl1dma checked=%u signal=%u", &n, &status) == 2 &&
+                n <= 4096 && status <= n) {
+                snprintf(line, sizeof(line), "ZL1LCD dma=%u signal=%u\n", n, status);
+                put("/dev/ttyGS0", line);
+                continue;
+            }
+        }
         if (msg && !strncmp(msg + 1, "zl1path ", 8) && strtoul(buf, NULL, 10) <= 7) {
             unsigned stage;
             int rc;
