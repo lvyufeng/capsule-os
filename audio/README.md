@@ -68,3 +68,9 @@ USB 的 path 1、2、3 分别记录 SLIMbus 准备、使能和端口连接的结
 ### DSP 回读诊断
 
 在上述独立源码树继续运行 `python3 -B audio/readback.py` 后重新构建内核与 init。依据 [MSM8996 APR 头文件](https://github.com/LineageOS/android_kernel_leeco_msm8996/blob/lineage-18.1/include/sound/apr_audio-v2.h#L4301-L4339) 解析 READ_DONE_V2 的前 24 字节。停止时以 asmcount 统计回包，err、zero、short、off、bad 分别统计错误状态、空数据、非零长度与周期不符、非零偏移及无效包或范围。status 是最后一次非零状态。dma 是驱动在通知 ALSA 之前检查的周期数，signal 是其中包含非零字节的周期数。只有回包正常且长度、偏移正确时，才能将 signal 用作有效数据的线索。该计数无法单独证明样本来自说话声。
+
+2026-12-19 的 DSP 诊断镜像为 `c1d6e7f57322db43cbb4707d2a0a2f7db23f0c232b51f5c86a0a8fa772e7f26c`。首次测试在上报停止统计前重启。复测 mic-20261219-031859.log 两次均正常启停，应用读取 278 和 107 个周期，电平均为零。DSP 分别回报 285 和 114 次，每次采集有 4 个空包及 1 个短包，未见偏移或状态错误。驱动检查的 399 个周期全部为零。手机已恢复锤子系统。
+
+### DMA 覆盖验证
+
+在已运行 readback.py 的隔离源码树上执行 `python3 -B audio/marker.py`，重新构建 Image 和临时启动镜像。候选 SHA-256 为 `29d0de880bb9fc8cce0f9ad72a96241c9d419e99c2db0505dc0db5e0cf4e093c`。仅在四个 1920 字节采集缓冲区首次入队前填入 8 字节标记。每个槽首次回调时先核对并清除这 8 字节，再统计非零数据。停止时须看到两行 dma。第一行 dma 应为 4，signal 表示完整保留标记的槽数。第二行为常规周期统计。标记消失只能证明内存发生变化，无法确定写入者。缺行或不足四槽时不下结论。
