@@ -1,0 +1,7 @@
+*
+!.gitignore
+!*.dts
+!*.py
+!*.config
+!*.md
+!adsp.sha256

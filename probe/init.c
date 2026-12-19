@@ -160,6 +160,28 @@ static void probe(const char *wdt_report)
             close(screen);
         }
 #endif
+#ifdef ZL1_ADSP
+        char dsp[32] = {0};
+        int remote = open("/sys/class/remoteproc/remoteproc0/state", O_RDONLY | O_CLOEXEC);
+        int running = -1;
+        if (remote >= 0) {
+            if (read(remote, dsp, sizeof(dsp)-1) > 0)
+                running = !strncmp(dsp,"running",7);
+            close(remote);
+        }
+        int services = 0;
+        DIR *apr = opendir("/sys/bus/aprbus/devices");
+        if (apr) {
+            struct dirent *ent;
+            while ((ent = readdir(apr)))
+                if (ent->d_name[0] != '.') ++services;
+            closedir(apr);
+        }
+        snprintf(msg, sizeof(msg), "ZL1LCD dspcode=%d apr=%d card=%d capture=%d\n",
+                 running+1, services,
+                 access("/dev/snd/controlC0",F_OK)==0, access("/dev/snd/pcmC0D0c",F_OK)==0);
+        put("/dev/ttyGS0",msg);
+#endif
         if (wdt_report)
             put("/dev/ttyGS0", wdt_report);
         sleep(1);

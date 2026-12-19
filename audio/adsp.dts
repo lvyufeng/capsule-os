@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include "msm8996pro-leeco-zl1-dvt1-input.dts"
+
+/* Stage one: observe PAS, SMD and APR before powering the codec. */
+&adsp_pil {
+	status = "okay";
+};
