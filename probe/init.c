@@ -149,6 +149,17 @@ static void probe(const char *wdt_report)
         snprintf(msg, sizeof(msg), "ZL1-PROBE kernel=%s arch=%s uptime=%ld\n",
                  u.release, u.machine, elapsed());
         put("/dev/ttyGS0", msg);
+#ifdef ZL1_UI
+        int screen = open("/sys/kernel/capsule_display", O_RDONLY | O_CLOEXEC);
+        if (screen >= 0) {
+            char info[96] = {0};
+            if (read(screen, info, sizeof(info)-1) > 0) {
+                snprintf(msg, sizeof(msg), "ZL1LCD %s", info);
+                put("/dev/ttyGS0", msg);
+            }
+            close(screen);
+        }
+#endif
         if (wdt_report)
             put("/dev/ttyGS0", wdt_report);
         sleep(1);
@@ -172,6 +183,19 @@ int main(void)
     put("/dev/kmsg", report);
 #endif
     // PID 1 never waits for USB enumeration or child exit.
+#ifdef ZL1_UI
+#ifndef ZL1_WATCHDOG
+#error "ZL1_UI requires the guarded RAM probe"
+#endif
+    extern void cap_ui(void);
+    pid_t ui = fork();
+    if (ui == 0) {
+        if (fd >= 0)
+            close(fd);
+        cap_ui();
+        _exit(0);
+    }
+#endif
     pid_t pid = fork();
     if (pid == 0) {
 #ifdef ZL1_WATCHDOG
@@ -186,6 +210,12 @@ int main(void)
 #else
     struct timespec left = { .tv_sec = 40 };
     while (nanosleep(&left, &left) && errno == EINTR) { }
+#endif
+#ifdef ZL1_UI
+    if (ui > 0) {
+        kill(ui, SIGKILL);
+        waitpid(ui, NULL, WNOHANG);
+    }
 #endif
     if (pid > 0) {
         kill(pid, SIGKILL);

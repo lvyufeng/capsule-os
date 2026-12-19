@@ -27,3 +27,26 @@ cc -O2 -I"$OUT" -fsanitize=address,undefined -fno-sanitize-recover=all tests/cur
 2026-12-19，X720 DVT1 临时启动 Linux 6.18.68。现场确认双环光标跟随手指移动，抬手后消失。USB 最后一次回报累计建立 11 次触点、收到 664 次有效采样、绘制 311 次光标。计数无法直接换算为触控延迟或屏幕刷新率。测试结束后手机自动返回锤子系统，已确认启动完成。
 
 本轮镜像 SHA-256 为 `d2ca611abf7ea39ca67a5fdc3b3010f883e1137c4292807a2899ce62a81e787e`。
+
+## 用户空间绘制实验
+
+在已启用输入、四核和看门狗的隔离构建树中，用 `probe/interaction/bridge.h` 替换 `src/init/splash_kernel.h`，保留同目录的 `cap_input.h` 和 `axis.c`。重新编译内核。此实验与前述内核光标版本分开构建。使用输入版设备树，保持 UFS 关闭。以如下方式构建静态 PID 1。
+
+```sh
+aarch64-linux-gnu-gcc -Os -static -s -std=c11 -Wall -Wextra -Werror \
+  -DZL1_TRACE -DZL1_WATCHDOG -DZL1_FINAL_SPIN -DZL1_UI \
+  probe/init.c probe/interaction/ui.c -o "$OUT/init"
+```
+
+PID 1 保持原有的自动恢复计时。UI 与 USB 分属两个子进程。UI 从仅限 root 访问的 `/dev/capui` 读取当前触点和圆点选择，写入灰度矩形。内核每次检查管线参数、长度和边界，将灰度复制到 RGB888 三个通道。首帧分成 128 块，随后仅提交发生变化的区域。USB 中 reads 和 writes 分别计数成功的状态读取与矩形提交。它们无法直接表示帧率。
+
+从仓库根目录运行下列离线测试。测试直接抽取内核的矩形写入函数，在模拟内存上检查无效请求、管线状态变化与光标擦除。测试不覆盖真实 MMIO、调度或用户态指针错误。
+
+```sh
+set -eu
+: "${OUT:?}"
+sed -n '/^static struct {$/,/^static u8 ui_line/p; /^static ssize_t ui_write(/,/^}/p' \
+  probe/interaction/bridge.h >"$OUT/writer.inc"
+cc -I"$OUT" -O2 -fsanitize=address,undefined -fno-sanitize-recover=all tests/ui.c -o "$OUT/check-ui"
+"$OUT/check-ui"
+```
