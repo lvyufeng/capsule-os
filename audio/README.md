@@ -80,3 +80,7 @@ USB 的 path 1、2、3 分别记录 SLIMbus 准备、使能和端口连接的结
 ### WCD9335 采集状态回读
 
 在上述标记版源码树中运行 `python3 -B audio/snapshot.py` 并重建 Image。候选 SHA-256 为 `88137196e633e89c8b2460ddb5d11e58f376e359e4a80c28b15a03b9251b8c79`。延迟释放后使用 regmap_read_bypassed 绕过寄存器缓存。仅 path=0 的 errno 按位图解析。位 0 至 5 依次表示 MICB1 使能、AMIC1 上电、TX HOLD 释放、ADC6 输入选择、TX6 时钟与静音、SLIM TX6 路由与预期不符。位 6 至 11 按相同顺序表示读取失败。缺少该行不能视为通过。即使位图为零，也不能证明实际偏置电压正常。
+
+2026-12-19 首次启动无触摸，未进入采集。复测 mic-20261219-045042.log 中 path 1 至 7 及 path 0 均为 0，mic=1 后收到 mic=2，应用 257 周期电平均为 0。DSP 返回 264 次，其中 4 个空包、1 个短包，状态错误为 0。首轮四槽标记全部变化，264 个周期均未检测到非零数据。59.60 秒后 USB 恢复，已确认 Smartisan 启动完成。
+
+静态追踪 apq8096.c 的 tx_ch[6] 为 134，wcd9335.c 将 TX6 对应的 ch_num 同时用于 SLIM 流和 get_channel_map，q6afe-dai.c 将该值传至 q6afe.c 的 shared_ch_mapping。下一次需在实际提交 AFE 配置时检查单声道、134、48000 Hz、16 位，以及编解码器端的端口掩码 0x40。上述数值是预期值，尚未获得运行时证据。
