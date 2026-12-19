@@ -19,6 +19,9 @@
 #if defined(ZL1_WDT_EXPIRY) && !defined(ZL1_WATCHDOG)
 #error "Expiry requires a watchdog build"
 #endif
+#if defined(ZL1_ADSP_SELFTEST) && !defined(ZL1_ADSP)
+#error "ADSP selftest requires ZL1_ADSP"
+#endif
 #ifdef ZL1_WATCHDOG
 #include <linux/watchdog.h>
 #include <sys/ioctl.h>
@@ -32,6 +35,20 @@
 #endif
 
 #define G "/sys/kernel/config/usb_gadget/zl1"
+
+#ifdef ZL1_ADSP
+#define LCD_PREFIX "ZL1LCD "
+#define LCD_PAYLOAD_MAX 124
+#define LCD_LINE_SIZE (sizeof(LCD_PREFIX) - 1 + LCD_PAYLOAD_MAX + 1)
+#define LCD_METRICS_FMT \
+    "slim=%u bound=%u wcd=%u codec=%u sound=%u snd=%u aprbound=%u\n"
+#define LCD_PATH_SIZE 512
+
+_Static_assert(sizeof("slim=4294967295 bound=4294967295 wcd=4294967295 "
+                       "codec=4294967295 sound=4294967295 snd=4294967295 "
+                       "aprbound=4294967295\n") - 1 <= LCD_PAYLOAD_MAX,
+               "ZL1LCD telemetry exceeds 124 payload bytes");
+#endif
 
 static long elapsed(void)
 {
@@ -108,6 +125,213 @@ static void wdt_wait(int fd, struct timespec start)
 }
 #endif
 
+#ifdef ZL1_ADSP
+static int lcd_name_has(const char *name, const char *needle)
+{
+    return name != NULL && needle != NULL && *needle != '\0' &&
+           strstr(name, needle) != NULL;
+}
+
+static int lcd_match(const char *device, const char *driver, const char *needle)
+{
+    return lcd_name_has(device, needle) || lcd_name_has(driver, needle);
+}
+
+static int lcd_make_path(char *dst, size_t size, const char *base,
+                         const char *name, const char *suffix)
+{
+    size_t b = strlen(base), n = strlen(name), s = strlen(suffix), used;
+
+    if (size == 0 || b >= size - 1)
+        return 0;
+    used = b + 1;
+    if (n > size - used - 1)
+        return 0;
+    used += n;
+    if (s > size - used - 1)
+        return 0;
+    memcpy(dst, base, b);
+    dst[b] = '/';
+    memcpy(dst + b + 1, name, n);
+    memcpy(dst + b + 1 + n, suffix, s + 1);
+    return 1;
+}
+
+static int lcd_has_driver(const char *base, const char *name)
+{
+    char path[LCD_PATH_SIZE];
+    struct stat st;
+
+    return lcd_make_path(path, sizeof(path), base, name, "/driver") &&
+           lstat(path, &st) == 0;
+}
+
+static int lcd_bound_matches(const char *base, const char *name,
+                             const char *needle)
+{
+    char path[LCD_PATH_SIZE], link[LCD_PATH_SIZE];
+    struct stat st;
+    const char *driver;
+    ssize_t len;
+
+    if (!lcd_make_path(path, sizeof(path), base, name, "/driver") ||
+        lstat(path, &st) < 0)
+        return 0;
+    if (lcd_name_has(name, needle))
+        return 1;
+    len = readlink(path, link, sizeof(link) - 1);
+    if (len <= 0 || (size_t)len >= sizeof(link))
+        return 0;
+    link[(size_t)len] = '\0';
+    driver = strrchr(link, '/');
+    driver = driver != NULL ? driver + 1 : link;
+    return lcd_match(name, driver, needle);
+}
+
+static void lcd_count_dir(const char *base, const char *needle,
+                          unsigned *total, unsigned *bound)
+{
+    unsigned seen = 0, driven = 0;
+    DIR *dir = opendir(base);
+
+    if (dir != NULL) {
+        struct dirent *ent;
+        while ((ent = readdir(dir)) != NULL) {
+            if (ent->d_name[0] == '.')
+                continue;
+            ++seen;
+            if (needle == NULL ? lcd_has_driver(base, ent->d_name) :
+                lcd_bound_matches(base, ent->d_name, needle))
+                ++driven;
+        }
+        closedir(dir);
+    }
+    if (total != NULL)
+        *total = seen;
+    if (bound != NULL)
+        *bound = driven;
+}
+
+static unsigned lcd_count_live_dirs(const char *base)
+{
+    unsigned count = 0;
+    DIR *dir = opendir(base);
+
+    if (dir == NULL)
+        return 0;
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        char path[LCD_PATH_SIZE];
+        struct stat st;
+        if (ent->d_name[0] == '.')
+            continue;
+        if (lcd_make_path(path, sizeof(path), base, ent->d_name, "") &&
+            stat(path, &st) == 0 && S_ISDIR(st.st_mode))
+            ++count;
+    }
+    closedir(dir);
+    return count;
+}
+
+static int lcd_selftest(void)
+{
+    char line[LCD_LINE_SIZE], path[9];
+    const size_t prefix = sizeof(LCD_PREFIX) - 1;
+    int n = snprintf(line, sizeof(line), LCD_PREFIX LCD_METRICS_FMT,
+                     1u, 2u, 3u, 4u, 5u, 6u, 7u);
+
+    if (n <= 0 || (size_t)n >= sizeof(line) ||
+        strcmp(line, "ZL1LCD slim=1 bound=2 wcd=3 codec=4 sound=5 "
+                     "snd=6 aprbound=7\n") != 0)
+        return -1;
+    n = snprintf(line, sizeof(line), LCD_PREFIX LCD_METRICS_FMT,
+                 (unsigned)-1, (unsigned)-1, (unsigned)-1, (unsigned)-1,
+                 (unsigned)-1, (unsigned)-1, (unsigned)-1);
+    if (n <= 0 || (size_t)n >= sizeof(line) ||
+        strncmp(line, LCD_PREFIX, prefix) != 0 ||
+        (size_t)n - prefix > LCD_PAYLOAD_MAX || line[(size_t)n - 1] != '\n')
+        return -1;
+    for (size_t i = prefix; i < (size_t)n - 1; ++i) {
+        char c = line[i];
+        if ((c < 'a' || c > 'z') && (c < '0' || c > '9') &&
+            c != '=' && c != ' ')
+            return -1;
+    }
+    if (!lcd_match("wcd9335-codec", NULL, "wcd9335") ||
+        !lcd_match("slim-0", "wcd9335-codec", "wcd9335") ||
+        !lcd_match("sound", "snd-soc", "sound") ||
+        lcd_match("slim-0", "wcd9335-codec", "sound") ||
+        !lcd_name_has("aprbus", "apr") || lcd_name_has(NULL, "sound") ||
+        lcd_name_has("sound", NULL))
+        return -1;
+    if (lcd_make_path(path, sizeof(path), "/sys", "abc", "/driver") ||
+        !lcd_make_path(path, sizeof(path), "/sys", "a", "/d"))
+        return -1;
+    return 0;
+}
+
+/* Only predefined categories leave the device, never log text. */
+static void audio_errors(void)
+{
+    static const char *const tags[] = {
+        "version is v2.0", "version not supported", "version detection fail",
+        "logical address", "register IRQ chip", "Interface device",
+        "register map", "cpu dai name", "codec dai not found", "No dais",
+        "deferred probe", "failed to instantiate", "Failed to add route",
+        "failed to probe", "not registered", "not found", "error",
+        "timeout", "timed out", "invalid", "failed", "missing", "IRQ",
+        "supply", "routing", "DAPM", "widget", "parse", "conflict"
+    };
+    static const char *const groups[] = {
+        "wcd9335", "0217:", "q6asm", "q6afe", "ASoC", "apq8096", "sound", "slim", "q6adm"
+    };
+    static unsigned masks[sizeof(groups)/sizeof(*groups)];
+    static int fd = -1;
+    static char buf[8193];
+    if (fd < 0)
+        fd = open("/dev/kmsg", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    for (int i = 0; fd >= 0 && i < 512; ++i) {
+        ssize_t len = read(fd, buf, sizeof(buf)-1);
+        if (len < 0 && errno == EPIPE) continue;
+        if (len <= 0) break;
+        buf[len] = 0;
+        char *msg = strchr(buf, ';');
+        if (!msg || strtoul(buf, NULL, 10) > 7) continue;
+        for (unsigned g = 0; g < sizeof(groups)/sizeof(*groups); ++g) {
+            if (!strcasestr(msg, groups[g])) continue;
+            masks[g] |= 1u;
+            for (unsigned j = 0; j < sizeof(tags)/sizeof(*tags); ++j)
+                if (strcasestr(msg, tags[j])) masks[g] |= 2u << j;
+        }
+    }
+    char line[160];
+    snprintf(line, sizeof(line), "ZL1LCD kmsg=%d w=%u id=%u asm=%u afe=%u soc=%u apq=%u snd=%u sl=%u adm=%u\n",
+             fd >= 0, masks[0], masks[1], masks[2], masks[3], masks[4],
+             masks[5], masks[6], masks[7], masks[8]);
+    put("/dev/ttyGS0", line);
+}
+
+/* Read-only sysfs checks; no audio node is ever opened. */
+static void lcd_report(void)
+{
+    char line[LCD_LINE_SIZE];
+    unsigned slim = 0, bound = 0, wcd = 0, codec = 0, sound = 0;
+    unsigned snd, aprbound;
+    int n;
+
+    lcd_count_dir("/sys/bus/slimbus/devices", NULL, &slim, &bound);
+    lcd_count_dir("/sys/bus/slimbus/devices", "wcd9335", NULL, &wcd);
+    lcd_count_dir("/sys/bus/platform/devices", "wcd9335", NULL, &codec);
+    lcd_count_dir("/sys/bus/platform/devices", "sound", NULL, &sound);
+    lcd_count_dir("/sys/bus/aprbus/devices", NULL, NULL, &aprbound);
+    snd = lcd_count_live_dirs("/sys/class/sound");
+    n = snprintf(line, sizeof(line), LCD_PREFIX LCD_METRICS_FMT,
+                 slim, bound, wcd, codec, sound, snd, aprbound);
+    if (n > 0 && (size_t)n < sizeof(line))
+        put("/dev/ttyGS0", line);
+}
+#endif
+
 static void probe(const char *wdt_report)
 {
     struct utsname u;
@@ -120,6 +344,10 @@ static void probe(const char *wdt_report)
         mount("sysfs", "/sys", "sysfs", MS_NOSUID | MS_NOEXEC | MS_NODEV, ""))
         _exit(3);
     put("/dev/kmsg", "<5>ZL1-PROBE init reached\n");
+#ifdef ZL1_ADSP
+    if (lcd_selftest() != 0)
+        put("/dev/kmsg", "<3>ZL1-ADSP selftest failed\n");
+#endif
 #ifdef ZL1_TRACE
     put("/dev/kmsg", "<4>ZL1V4-USR\n");
 #endif
@@ -181,6 +409,8 @@ static void probe(const char *wdt_report)
                  running+1, services,
                  access("/dev/snd/controlC0",F_OK)==0, access("/dev/snd/pcmC0D0c",F_OK)==0);
         put("/dev/ttyGS0",msg);
+        lcd_report();
+        audio_errors();
 #endif
         if (wdt_report)
             put("/dev/ttyGS0", wdt_report);
@@ -190,6 +420,9 @@ static void probe(const char *wdt_report)
 
 int main(void)
 {
+#ifdef ZL1_ADSP_SELFTEST
+    return lcd_selftest() == 0 ? 0 : 1;
+#endif
     if (getpid() != 1)
         return 64;
     const char *report = NULL;
