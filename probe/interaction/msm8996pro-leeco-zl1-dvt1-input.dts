@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include "msm8996pro-leeco-zl1-dvt1.dts"
+/ {
+	gpio-keys {
+		compatible = "gpio-keys";
+		key-volume-up {
+			gpios = <&pm8994_gpios 2 1>;
+			linux,code = <KEY_VOLUMEUP>;
+			debounce-interval = <15>;
+		};
+	};
+};
+&pm8994_resin {
+	status = "okay";
+	linux,code = <KEY_VOLUMEDOWN>;
+};
+&rpm_requests {
+	regulators-0 {
+		ts_vio: l14 {
+			regulator-name = "vreg_l14a_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+		ts_vdd: l22 {
+			regulator-name = "vreg_l22a_3p3";
+			regulator-min-microvolt = <3300000>;
+			regulator-max-microvolt = <3300000>;
+		};
+	};
+};
+&blsp2_i2c6 {
+	status = "okay";
+	clock-frequency = <100000>;
+	touchscreen@20 {
+		compatible = "syna,rmi4-i2c";
+		reg = <0x20>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <125 IRQ_TYPE_LEVEL_LOW>;
+		vdd-supply = <&ts_vdd>;
+		vio-supply = <&ts_vio>;
+		syna,startup-delay-ms = <200>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		rmi4-f01@1 { reg = <1>; };
+		rmi4-f12@12 { reg = <0x12>; };
+	};
+};

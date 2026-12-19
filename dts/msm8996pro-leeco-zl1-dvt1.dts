@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Le Pro3 X720 DVT1. Only the early boot and peripheral USB path. */
+/dts-v1/;
+
+#include "msm8996pro.dtsi"
+#include "pm8994.dtsi"
+#include "pmi8994.dtsi"
+#include "pmi8996.dtsi"
+
+/ {
+	model = "LeEco Le Pro3 X720 (DVT1)";
+	compatible = "leeco,zl1-dvt1", "qcom,msm8996pro", "qcom,msm8996";
+	chassis-type = "handset";
+	qcom,msm-id = <305 0x10000>;
+	qcom,board-id = <8 0xa2>;
+	/* pmi8996.dtsi supplies qcom,pmic-id = <0x20009 0x10013 0 0>. */
+
+	memory@80000000 {
+		reg = <0x0 0x80000000 0x0 0x80000000>,
+		      <0x1 0x00000000 0x0 0x7e550000>;
+	};
+
+	reserved-memory {
+		/* Keep inherited mba_mem reserved. It contains the stock pstore. */
+		/* DFPS page followed by the bootloader display buffer. */
+		memory@83400000 {
+			reg = <0x0 0x83400000 0x0 0x02400000>;
+			no-map;
+		};
+
+		/* Secondary bootloader display buffer. */
+		memory@b1c00000 {
+			reg = <0x0 0xb1c00000 0x0 0x023ff000>;
+			no-map;
+		};
+	};
+};
+
+&rpm_requests {
+	regulators-0 {
+		compatible = "qcom,rpm-pm8994-regulators";
+
+		vreg_l12a_1p8: l12 {
+			regulator-name = "vreg_l12a_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
+		vreg_l24a_3p075: l24 {
+			regulator-name = "vreg_l24a_3p075";
+			regulator-min-microvolt = <3075000>;
+			regulator-max-microvolt = <3075000>;
+		};
+	};
+};
+
+&tlmm {
+	/* DVT1 resets during the GPIO 81 direction read at gpiochip setup. */
+	gpio-reserved-ranges = <81 4>;
+};
+
+&hsusb_phy1 {
+	/* VDD is an S2 corner vote on zl1, not a fixed L28 rail. */
+	vdda-pll-supply = <&vreg_l12a_1p8>;
+	vdda-phy-dpdm-supply = <&vreg_l24a_3p075>;
+	status = "okay";
+};
+
+&usb3 {
+	qcom,select-utmi-as-pipe-clk;
+	status = "okay";
+};
+
+&usb3_dwc3 {
+	dr_mode = "peripheral";
+	maximum-speed = "high-speed";
+	phys = <&hsusb_phy1>;
+	phy-names = "usb2-phy";
+	snps,usb2-gadget-lpm-disable;
+};
