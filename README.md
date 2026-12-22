@@ -1,50 +1,51 @@
 # Capsule OS
 
-在乐视 Le Pro3 上用 Linux 6.18 构建以语音交互为目标的手机系统。当前公开代码覆盖从引导程序交接到原生触控界面的硬件验证，用户空间直接运行在 initramfs 中，无需 Android 框架。
+**English** · [简体中文](README.zh-CN.md)
 
-**实验阶段 · 仅支持 Le Pro3 X720 DVT1（ZL1，骁龙 821，板号 `<8 0xa2>`）**
+Capsule OS is an experimental Linux 6.18 project for the LeEco Le Pro3. The goal is a phone you can operate by voice. The public code covers hardware bring-up from bootloader handoff to native touch input. Userspace runs from an initramfs without the Android framework.
 
-[构建指南](docs/bringup.md#基础探针构建) · [启动记录](docs/bringup.md#首轮记录) · [音频调试](audio/README.md) · [提交问题](https://github.com/lvyufeng/capsule-os/issues)
+**Supported hardware** · Le Pro3 X720 DVT1 only (ZL1, Snapdragon 821, board ID `<8 0xa2>`)
 
-## 界面预览
+[Build guide](docs/bringup.md#基础探针构建) · [Boot logs](docs/bringup.md#首轮记录) · [Audio debugging](audio/README.md) · [Report an issue](https://github.com/lvyufeng/capsule-os/issues)
 
-![Capsule OS 中文自检界面的六个页面，包含首页、运行状态和测试说明](docs/capsule-ui.png)
+## Interface preview
 
-开发版中文自检界面，由界面代码离线渲染。公开版基础探针不包含这套界面或 DSH 运行包。
+![Six screens from the Chinese diagnostic UI, including the welcome page, progress indicators and test details](docs/capsule-ui.png)
 
-## 真机验证
+These screens were rendered offline from the development UI code. The public boot probe does not include this interface or the DSH runtime.
 
-| 模块 | 验证结果 |
+## Hardware status
+
+| Component | Results on the X720 DVT1 |
 | --- | --- |
-| [启动与恢复](docs/watchdog.md) | Linux 6.18.68 四核在线，进入内存中的 `/init`，测试结束后自动返回锤子系统 |
-| [显示](docs/display.md) | 沿用引导程序的显示配置，实机确认三个圆点轮流亮起，内核累计绘制 60 帧。独立 DRM 驱动待适配 |
-| [按键与触控](probe/interaction/) | 真机收到电源键 2 次、音量加 5 次、音量减 4 次，记录到 16 次触点建立。另一次实测确认[双环光标](docs/display.md)跟随手指移动，抬手后消失 |
-| [存储](docs/gpt.md) | 独立探针以只读方式校验 GPT 元数据，显示和输入实验关闭 UFS |
+| [Boot and recovery](docs/watchdog.md) | Linux 6.18.68 brought all four cores online, ran `/init` from RAM and rebooted into Smartisan OS after the test. |
+| [Display](docs/display.md) | The kernel drew 60 frames using the bootloader’s display configuration. The three dots lit up in sequence on the phone. A standalone DRM driver is still pending. |
+| [Buttons and touch](probe/interaction/) | The probe registered 2 power, 5 volume-up and 4 volume-down presses, plus 16 touch contacts. In a separate test, the [dual-ring cursor](docs/display.md) followed the finger and disappeared on release. |
+| [Storage](docs/gpt.md) | A separate read-only probe validated GPT metadata. Display and input tests ran with UFS disabled. |
+| [Audio capture](audio/README.md) | Microphone capture is under investigation. End-to-end voice interaction remains unverified. |
 
-| [音频采集](audio/README.md) | 正在排查麦克风采集链路，尚未验证端到端语音交互 |
+## Getting started
 
-## 开始使用
+> **Temporary boot only. Do not flash any partition.** The kernel can hang before the automatic reboot starts. Stay near the device and be prepared to restart it manually.
 
-> **仅供临时启动测试。请勿刷写分区。** 内核可能在自动重启逻辑生效前挂起。真机测试时请留在设备旁，并确保能手动恢复。
+1. Check the model and board ID. Other ZL1 revisions remain untested.
+2. Follow the [build guide in Chinese](docs/bringup.md#基础探针构建) to prepare the pinned kernel source, Clang 18, the AArch64 GNU toolchain, Python 3 and device tree tools.
+3. Build and verify the image, then [check the USB serial output](docs/bringup.md#结果判读). The basic probe tests the boot path. Build the display, input and storage experiments separately.
 
-1. 核对机型和板号。其他 ZL1 硬件版本尚未验证。
-2. 按[基础探针构建指南](docs/bringup.md#基础探针构建)准备指定版本的内核源码、Clang 18、AArch64 GNU 工具链、Python 3 和设备树工具。
-3. 构建并校验镜像，按[结果判读](docs/bringup.md#结果判读)检查 USB 串口输出。基础探针只验证启动路径，显示、输入和存储实验需分别构建。
+## Repository layout
 
-## 代码导航
-
-| 目录 | 内容 |
+| Directory | Contents |
 | --- | --- |
-| [dts](dts/) · [config](config/) | 板级设备树、内核配置和平台路径 |
-| [probe](probe/) | PID 1、显示、触控与诊断程序 |
-| [audio](audio/) | DSP、编解码器和麦克风实验 |
-| [tools](tools/) · [tests](tests/) | 镜像打包、离线校验和测试用例 |
-| [docs](docs/) | 启动记录、硬件适配和 [Taku OS 移植评估](docs/taku-port.md) |
+| [dts](dts/) · [config](config/) | Board device tree, kernel configuration and platform paths |
+| [probe](probe/) | PID 1, display, touch and diagnostics |
+| [audio](audio/) | DSP, codec and microphone experiments |
+| [tools](tools/) · [tests](tests/) | Image packaging, offline checks and tests |
+| [docs](docs/) | Boot logs, hardware notes and [Taku OS portability assessment](docs/taku-port.md) |
 
-## 参与贡献
+## Contributing
 
-欢迎提交 Issue 或 Pull Request。请注明设备型号、板号、提交版本、构建参数、复现步骤和预期结果。区分离线测试与真机验证，涉及启动流程的改动请附恢复方法。提交前请移除设备标识、网络凭据和密钥。
+Issues and pull requests are welcome. Include the device model, board ID, commit, build options, steps to reproduce and expected behavior. Distinguish offline checks from device tests. For changes to the boot path, include recovery instructions. Remove device identifiers, network credentials and keys before posting.
 
-## 许可
+## Licensing
 
-各文件沿用其 SPDX 许可标识。未标明许可的文件暂无统一授权，复用前请联系维护者。
+Individual files retain their SPDX license identifiers. No repository-wide license covers unmarked files. Contact the maintainer before reusing those files.
